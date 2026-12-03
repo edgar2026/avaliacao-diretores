@@ -139,24 +139,26 @@ const CASOS_RISCO = [
   ['Acompanhamento', null, 'Altíssimo', 'Altíssimo']
 ];
 
-const EIXO_RISCO = ['Altíssimo', 'Alto', 'Médio', 'Baixo'];
-const EIXO_DANO = ['Baixo', 'Médio', 'Alto', 'Altíssimo'];
+const RISCO_FAIXAS = ['1–3', '4–6'];
+const DANO_FAIXAS = ['4–6', '1–3'];
 
-test('risco × dano: 16 células oficiais (Risco nunca invertido com Dano)', () => {
-  const celulas = new Set();
+test('risco × dano: 16 combinações agrupadas de 4 em 4 nos 4 quadrantes (Dano 1–6 × Risco 1–6)', () => {
+  const quadrantes = new Set();
   for (const [status, nivel, risco, dano] of CASOS_RISCO) {
     const r = classificarRiscoDano(status, nivel);
     assert.equal(r.aplicavel, true, `${status} + Nível ${nivel}`);
     assert.equal(r.risco, risco, `${status} + Nível ${nivel} → risco`);
     assert.equal(r.dano, dano, `${status} + Nível ${nivel} → dano`);
-    assert.equal(r.celula, `Risco ${risco} • Dano ${dano}`);
+    const col = risco === 'Baixo' || risco === 'Médio' ? 0 : 1;
+    const row = dano === 'Alto' || dano === 'Altíssimo' ? 0 : 1;
+    const esperado = row * 2 + col;
+    assert.equal(r.celula, `Risco ${RISCO_FAIXAS[col]} • Dano ${DANO_FAIXAS[row]}`);
     assert.equal(r.origem, ORIGEM_AUTOMATICA);
-    const esperado = EIXO_RISCO.indexOf(risco) * 4 + EIXO_DANO.indexOf(dano);
-    assert.equal(r.indice, esperado, `${status} + Nível ${nivel} → índice da grade`);
+    assert.equal(r.indice, esperado, `${status} + Nível ${nivel} → quadrante 2×2`);
     assert.equal(indiceRiscoDano(r), esperado);
-    celulas.add(esperado);
+    quadrantes.add(esperado);
   }
-  assert.equal(celulas.size, 16, 'as 16 células oficiais são alcançadas');
+  assert.equal(quadrantes.size, 4, 'os 4 quadrantes 2×2 são alcançados');
 });
 
 test('risco × dano: sem regra aprovada => "Aguardando classificação"', () => {
@@ -323,19 +325,19 @@ test('distribuição: cada diretor aparece UMA única vez em cada matriz', () =>
 test('distribuição: último período válido define a célula das duas matrizes', () => {
   const r = montarMatrizesClassificadas(DIRETORES, REGISTROS, AVALIACOES);
 
-  // ANA: último período = AGOSTO (Delegação II / V) → Alto Potencial + Risco Baixo × Dano Baixo
+  // ANA: último período = AGOSTO (Delegação II / V) → Alto Potencial + Risco 1–3 × Dano 1–3 (índice 2)
   assert.equal(r.ninebox[2].map((d) => d.name).join(), 'ANA SILVA');
   assert.equal(indiceNinebox(r.detalhes.get('ana silva').ninebox), 2);
-  assert.equal(r.risk[12].map((d) => d.name).join(), 'ANA SILVA');
+  assert.equal(r.risk[2].map((d) => d.name).join(), 'ANA SILVA');
   assert.equal(r.detalhes.get('ana silva').periodo.rotulo, 'AGOSTO');
   assert.equal(r.detalhes.get('ana silva').periodo.status, 'Delegação II');
 
-  // BIA: Acompanhamento => ninebox Insuficiente (índice 6); risco = Altíssimo × Altíssimo (índice 3)
+  // BIA: Acompanhamento => ninebox Insuficiente (índice 6); risco = Risco 4–6 × Dano 4–6 (índice 1)
   assert.equal(r.ninebox[6].map((d) => d.name).join(), 'BIA LIMA');
   assert.equal(indiceNinebox(r.detalhes.get('bia lima').ninebox), 6);
   assert.equal(r.aguardandoNinebox.some((d) => d.name === 'BIA LIMA'), false, 'BIA não fica em "Aguardando"');
-  assert.equal(r.risk[3].map((d) => d.name).join(), 'BIA LIMA');
-  assert.equal(r.aguardandoRisco.some((d) => d.name === 'BIA LIMA'), false, 'BIA tem célula no risco');
+  assert.equal(r.risk[1].map((d) => d.name).join(), 'BIA LIMA');
+  assert.equal(r.aguardandoRisco.some((d) => d.name === 'BIA LIMA'), false, 'BIA tem quadrante no risco');
 
   // CAIO: sem período → aguardando nas DUAS matrizes
   assert.equal(r.aguardandoNinebox.map((d) => d.name).includes('CAIO SOUZA'), true);
@@ -361,8 +363,8 @@ test('distribuição: Acompanhamento SEM Nível => UMA ocorrência por matriz (I
   assert.equal(det.periodo.status, 'Acompanhamento', 'período sem Nível é válido');
   assert.equal(det.ninebox.quadrante, 'Insuficiente');
   assert.equal(indiceNinebox(det.ninebox), 6, 'ninebox: Insuficiente');
-  assert.equal(det.risco.celula, 'Risco Altíssimo • Dano Altíssimo');
-  assert.equal(indiceRiscoDano(det.risco), 3, 'risco × dano: Altíssimo × Altíssimo');
+  assert.equal(det.risco.celula, 'Risco 4–6 • Dano 4–6');
+  assert.equal(indiceRiscoDano(det.risco), 1, 'risco × dano: Risco 4–6 × Dano 4–6');
 
   // UMA única ocorrência em cada matriz, fora de "Aguardando classificação".
   const nineboxOcorrencias =
@@ -374,7 +376,7 @@ test('distribuição: Acompanhamento SEM Nível => UMA ocorrência por matriz (I
   assert.equal(nineboxOcorrencias, 1, 'ninebox: aparece uma única vez');
   assert.equal(riscoOcorrencias, 1, 'risco × dano: aparece uma única vez');
   assert.equal(r.ninebox[6].some((d) => d.name === 'DIOGO MATOS'), true);
-  assert.equal(r.risk[3].some((d) => d.name === 'DIOGO MATOS'), true);
+  assert.equal(r.risk[1].some((d) => d.name === 'DIOGO MATOS'), true);
   assert.equal(r.aguardandoNinebox.length, 0, 'nada em "Aguardando classificação" (ninebox)');
   assert.equal(r.aguardandoRisco.length, 0, 'nada em "Aguardando classificação" (risco)');
 });
@@ -412,7 +414,7 @@ test('distribuição: período criado por cadastro manual alimenta o motor', () 
   assert.equal(detalhe.periodo.origem, 'cadastro_manual');
   assert.equal(detalhe.periodo.rotulo, 'OUT/2026');
   assert.equal(detalhe.ninebox.quadrante, 'Eficaz');
-  assert.equal(indiceRiscoDano(detalhe.risco), 6, 'Gestão II Nível I → Risco Alto × Dano Alto');
+  assert.equal(indiceRiscoDano(detalhe.risco), 1, 'Gestão II Nível I → Risco 4–6 × Dano 4–6');
 });
 
 test('períodos do diretor: monta entradas com mês/ano e valores vigentes', () => {
@@ -463,9 +465,9 @@ test('seleção: diretor sem avaliação no período mais recente usa a última 
   assert.equal(det.periodo.status, 'Gestão II');
   assert.equal(det.periodo.nivel, '(III)', 'Status e Nível do MESMO período');
   assert.equal(indiceNinebox(det.ninebox), 4, 'Gestão II + III => Mantenedor');
-  assert.equal(indiceRiscoDano(det.risco), 4, 'Gestão II + III => Risco Alto × Dano Baixo');
+  assert.equal(indiceRiscoDano(det.risco), 3, 'Gestão II + III => Risco 4–6 × Dano 1–3');
   assert.equal(r.ninebox[4].map((d) => d.name).join(), 'RITA COSTA', 'no quadrante, não em "Aguardando"');
-  assert.equal(r.risk[4].map((d) => d.name).join(), 'RITA COSTA');
+  assert.equal(r.risk[3].map((d) => d.name).join(), 'RITA COSTA');
   assert.equal(r.aguardandoNinebox.length, 0);
   assert.equal(r.aguardandoRisco.length, 0);
 });

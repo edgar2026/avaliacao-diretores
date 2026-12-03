@@ -35,7 +35,10 @@ export const ORIGEM_AUTOMATICA = 'automatica' as const;
 
 const ROMANOS = ['', 'I', 'II', 'III', 'IV', 'V'];
 
-/** Ordem dos eixos da matriz Risco × Dano (linhas de cima para baixo). */
+/** Ordem dos eixos da matriz Risco × Dano 2×2 (Dano 1–6 no vertical, Risco 1–6 no horizontal). */
+export const EIXO_DANO_FAIXAS = ['4–6', '1–3'] as const;
+export const EIXO_RISCO_FAIXAS = ['1–3', '4–6'] as const;
+/** Níveis originais agrupados de 4 em 4 nos 4 quadrantes (1–3 = Baixo/Médio, 4–6 = Alto/Altíssimo). */
 export const EIXO_RISCO = ['Altíssimo', 'Alto', 'Médio', 'Baixo'] as const;
 export const EIXO_DANO = ['Baixo', 'Médio', 'Alto', 'Altíssimo'] as const;
 
@@ -401,7 +404,7 @@ export interface ResultadoRiscoDano {
   celula: string;
   /** Referência usada (ex.: "Delegação II · Nível III"). */
   referencia: string | null;
-  /** Índice 0..15 na grade (linhas Altíssimo→Baixo, colunas Baixo→Altíssimo). */
+  /** Índice 0..3 na grade 2×2 agrupada (Dano 4–6/1–3 × Risco 1–3/4–6). */
   indice: number | null;
   origem: typeof ORIGEM_AUTOMATICA;
 }
@@ -465,20 +468,27 @@ export function classificarRiscoDano(status: unknown, nivel: unknown): Resultado
     (r) => r.status === s && (r.niveis === null || (n != null && r.niveis.includes(n)))
   );
   if (!regra) return semRegraRisco();
+  // Agrupamento 4 em 4 das 16 combinações nos 4 quadrantes (Dano 1–6 no eixo Y, Risco 1–6 no eixo X):
+  // Risco Baixo/Médio → 1–3 (esquerda); Alto/Altíssimo → 4–6 (direita).
+  // Dano Alto/Altíssimo → 4–6 (topo); Baixo/Médio → 1–3 (base).
+  const colRisco = regra.risco === 'Baixo' || regra.risco === 'Médio' ? 0 : 1;
+  const rowDano = regra.dano === 'Alto' || regra.dano === 'Altíssimo' ? 0 : 1;
+  const faixaRisco = EIXO_RISCO_FAIXAS[colRisco];
+  const faixaDano = EIXO_DANO_FAIXAS[rowDano];
   return {
     aplicavel: true,
     risco: regra.risco,
     dano: regra.dano,
-    celula: `Risco ${regra.risco} • Dano ${regra.dano}`,
+    celula: `Risco ${faixaRisco} • Dano ${faixaDano}`,
     referencia: n != null
       ? `${regra.statusLabel} · Nível ${ROMANOS[n as number]}`
       : regra.statusLabel,
-    indice: EIXO_RISCO.indexOf(regra.risco) * 4 + EIXO_DANO.indexOf(regra.dano),
+    indice: rowDano * 2 + colRisco,
     origem: ORIGEM_AUTOMATICA
   };
 }
 
-/** Índice da célula (0..15) na grade aprovada Risco × Dano; null = aguardando. */
+/** Índice do quadrante (0..3) na grade 2×2 Risco × Dano; null = aguardando. */
 export function indiceRiscoDano(r: ResultadoRiscoDano | null | undefined): number | null {
   return r && r.aplicavel && r.indice != null ? r.indice : null;
 }
@@ -497,7 +507,7 @@ export interface DetalheClassificacaoDiretor {
 export interface MatrizesClassificadas<T> {
   /** 9 células da Ninebox (na ordem aprovada da grade). */
   ninebox: T[][];
-  /** 16 células da Risco × Dano (na ordem aprovada da grade). */
+  /** 4 quadrantes agrupados da Risco × Dano (2×2: Dano 4–6/1–3 × Risco 1–3/4–6). */
   risk: T[][];
   aguardandoNinebox: T[];
   aguardandoRisco: T[];
@@ -527,7 +537,7 @@ export function montarMatrizesClassificadas<T extends { id: string; name: string
   avaliacoes: readonly { id: string }[] | null | undefined
 ): MatrizesClassificadas<T> {
   const ninebox: T[][] = Array.from({ length: 9 }, () => []);
-  const risk: T[][] = Array.from({ length: 16 }, () => []);
+  const risk: T[][] = Array.from({ length: 4 }, () => []);
   const aguardandoNinebox: T[] = [];
   const aguardandoRisco: T[] = [];
   const detalhes = new Map<string, DetalheClassificacaoDiretor>();

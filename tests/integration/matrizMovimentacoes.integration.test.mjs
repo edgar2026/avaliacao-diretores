@@ -136,7 +136,7 @@ test('INDEPENDÊNCIA: salvar na Risco × Dano não encerra a vigência da Ninebo
     matriz: 'risk',
     posicaoAutomatica: 0,
     posicaoAnterior: 0,
-    posicaoManual: 12
+    posicaoManual: 2
   }));
 
   assert.equal(r.encerradaId, null, 'a outra matriz NÃO é tocada');
@@ -155,8 +155,8 @@ test('arraste na MESMA matriz encerra só a própria matriz (risk não duplica)'
   const r = await salvarMovimentacaoMatriz(entrada({
     matriz: 'risk',
     posicaoAutomatica: 0,
-    posicaoAnterior: 12,
-    posicaoManual: 7
+    posicaoAnterior: 2,
+    posicaoManual: 3
   }));
 
   assert.equal(r.encerradaId, antes.id, 'encerra a vigência da MESMA matriz');
@@ -182,9 +182,9 @@ test('validações rejeitam sem gravar nada', async () => {
     'ninebox só tem índices 0..8'
   );
   await assert.rejects(
-    salvarMovimentacaoMatriz(entrada({ matriz: 'risk', posicaoManual: 16 })),
+    salvarMovimentacaoMatriz(entrada({ matriz: 'risk', posicaoManual: 4 })),
     /fora da grade/i,
-    'risk só tem índices 0..15'
+    'risk só tem índices 0..3'
   );
   await assert.rejects(
     salvarMovimentacaoMatriz(entrada({ matriz: 'hist' })),

@@ -49,8 +49,8 @@ export const MOTIVO_NOVO_PERIODO = 'novo_periodo';
 /** Vigência encerrada por outro arraste no MESMO período. */
 export const MOTIVO_SUBSTITUIDA = 'substituida';
 
-/** Grade aprovada: Ninebox 9 células (0..8), Risco × Dano 16 (0..15). */
-const CELULAS: Record<TipoMatriz, number> = { ninebox: 9, risk: 16 };
+/** Grade aprovada: Ninebox 9 células (0..8), Risco × Dano 4 quadrantes (0..3). */
+const CELULAS: Record<TipoMatriz, number> = { ninebox: 9, risk: 4 };
 
 const COLUNAS_SELECT =
   'id, avaliacao_id, registro_id, periodo_id, matriz, diretor, diretor_chave, referencia, ' +

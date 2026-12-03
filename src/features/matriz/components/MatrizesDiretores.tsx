@@ -76,21 +76,21 @@ const NINE_META: NineMeta[] = [
 ];
 
 const RISK_COLORS: ColorClass[] = [
-  'yellow', 'orange', 'red', 'red',
-  'green-light', 'yellow', 'orange', 'red',
-  'green', 'green-light', 'diamond', 'orange',
-  'green', 'green', 'green-light', 'diamond',
+  'yellow', 'red',
+  'green-light', 'yellow',
 ];
 
-const RISK_Y = ['Altíssimo', 'Alto', 'Médio', 'Baixo'] as const;
-const RISK_X = ['Baixo', 'Médio', 'Alto', 'Altíssimo'] as const;
+// Escalas 1 a 6 agrupadas em 4 quadrantes (2×2):
+// Vertical (Y) = Dano (topo 4–6, base 1–3); Horizontal (X) = Risco (esquerda 1–3, direita 4–6).
+const RISK_Y_BANDS = ['4–6', '1–3'] as const;
+const RISK_X_BANDS = ['1–3', '4–6'] as const;
 
 // Matrizes vazias: a distribuição vem EXCLUSIVAMENTE do motor de classificação
 // automática (initialData). Nenhum dado fictício é criado aqui.
 function buildEmptyMatrixData(): MatrixData {
   return {
     ninebox: Array.from({ length: 9 }, () => []),
-    risk: Array.from({ length: 16 }, () => []),
+    risk: Array.from({ length: 4 }, () => []),
   };
 }
 
@@ -127,16 +127,16 @@ function titleFor(type: MatrixType, index: number): string {
     const item = NINE_META[index];
     return `${item.label} • Potencial ${item.potential} • Desempenho ${item.performance}`;
   }
-  return `Risco ${RISK_Y[Math.floor(index / 4)]} • Dano ${RISK_X[index % 4]}`;
+  return `Risco ${RISK_X_BANDS[index % 2]} • Dano ${RISK_Y_BANDS[Math.floor(index / 2)]}`;
 }
 
 /**
- * Rótulo CURTO da célula (ex.: "QUESTIONÁVEL", "Risco Alto • Dano Alto") —
+ * Rótulo CURTO da célula (ex.: "QUESTIONÁVEL", "Risco 1–3 • Dano 4–6") —
  * usado na identificação da origem (automática/manual) fora do componente.
  */
 export function rotuloCelula(type: MatrixType, index: number): string {
   if (type === 'ninebox') return NINE_META[index]?.label || '';
-  return `Risco ${RISK_Y[Math.floor(index / 4)]} • Dano ${RISK_X[index % 4]}`;
+  return `Risco ${RISK_X_BANDS[index % 2]} • Dano ${RISK_Y_BANDS[Math.floor(index / 2)]}`;
 }
 
 function colorFor(type: MatrixType, index: number): ColorClass {
@@ -567,12 +567,18 @@ export default function MatrizesDiretores({
         <div className="md-risk-wrap">
           <section className="md-risk-area">
             <aside className="md-risk-y">
-              <div className="md-axis-main">RISCO</div>
+              <div className="md-axis-main">DANO</div>
               <div className="md-risk-levels">
-                <div className="md-risk-level-y">ALTÍSSIMO</div>
-                <div className="md-risk-level-y">ALTO</div>
-                <div className="md-risk-level-y">MÉDIO</div>
-                <div className="md-risk-level-y">BAIXO</div>
+                <div className="md-risk-level-y md-risk-scale-y" aria-label="Dano 4 a 6">
+                  <span>6</span>
+                  <span>5</span>
+                  <span>4</span>
+                </div>
+                <div className="md-risk-level-y md-risk-scale-y" aria-label="Dano 1 a 3">
+                  <span>3</span>
+                  <span>2</span>
+                  <span>1</span>
+                </div>
               </div>
             </aside>
             <div className="md-risk-grid">
@@ -595,12 +601,18 @@ export default function MatrizesDiretores({
 
           <footer className="md-risk-x">
             <div className="md-risk-x-levels">
-              <div className="md-x-level">BAIXO</div>
-              <div className="md-x-level">MÉDIO</div>
-              <div className="md-x-level">ALTO</div>
-              <div className="md-x-level">ALTÍSSIMO</div>
+              <div className="md-x-level md-risk-scale-x" aria-label="Risco 1 a 3">
+                <span>1</span>
+                <span>2</span>
+                <span>3</span>
+              </div>
+              <div className="md-x-level md-risk-scale-x" aria-label="Risco 4 a 6">
+                <span>4</span>
+                <span>5</span>
+                <span>6</span>
+              </div>
             </div>
-            <div className="md-x-main">DANO À INSTITUIÇÃO</div>
+            <div className="md-x-main">RISCO</div>
           </footer>
         </div>
 
@@ -762,12 +774,18 @@ export default function MatrizesDiretores({
                   ) : (
                     <div className="md-mini-matrix">
                       <aside className="md-mini-y">
-                        <div className="md-mini-y-title">RISCO</div>
-                        <div className="md-mini-y-levels" style={{ gridTemplateRows: 'repeat(4, 1fr)' }}>
-                          <div className="md-mini-y-level">ALTÍSSIMO</div>
-                          <div className="md-mini-y-level">ALTO</div>
-                          <div className="md-mini-y-level">MÉDIO</div>
-                          <div className="md-mini-y-level">BAIXO</div>
+                        <div className="md-mini-y-title">DANO</div>
+                        <div className="md-mini-y-levels" style={{ gridTemplateRows: 'repeat(2, 1fr)' }}>
+                          <div className="md-mini-y-level md-mini-scale-y">
+                            <span>6</span>
+                            <span>5</span>
+                            <span>4</span>
+                          </div>
+                          <div className="md-mini-y-level md-mini-scale-y">
+                            <span>3</span>
+                            <span>2</span>
+                            <span>1</span>
+                          </div>
                         </div>
                       </aside>
                       <div className="md-mini-main">
@@ -799,11 +817,11 @@ export default function MatrizesDiretores({
                                   void moveDirector(i);
                                 }}
                               >
-                                <span
-                                  dangerouslySetInnerHTML={{
-                                    __html: `Risco ${RISK_Y[Math.floor(i / 4)]}<br>Dano ${RISK_X[i % 4]}`,
-                                  }}
-                                />
+                                <span>
+                                  Risco {RISK_X_BANDS[i % 2]}
+                                  <br />
+                                  Dano {RISK_Y_BANDS[Math.floor(i / 2)]}
+                                </span>
                                 <small>{group.length} diretores</small>
                                 {isSelected && <span className="md-selected-badge">Selecionado</span>}
                               </div>
@@ -811,12 +829,18 @@ export default function MatrizesDiretores({
                           })}
                         </div>
                         <div className="md-mini-x-levels risk">
-                          <div className="md-mini-x-level">BAIXO</div>
-                          <div className="md-mini-x-level">MÉDIO</div>
-                          <div className="md-mini-x-level">ALTO</div>
-                          <div className="md-mini-x-level">ALTÍSSIMO</div>
+                          <div className="md-mini-x-level md-mini-scale-x">
+                            <span>1</span>
+                            <span>2</span>
+                            <span>3</span>
+                          </div>
+                          <div className="md-mini-x-level md-mini-scale-x">
+                            <span>4</span>
+                            <span>5</span>
+                            <span>6</span>
+                          </div>
                         </div>
-                        <div className="md-mini-x-title">DANO À INSTITUIÇÃO</div>
+                        <div className="md-mini-x-title">RISCO</div>
                       </div>
                     </div>
                   )}
