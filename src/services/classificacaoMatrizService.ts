@@ -35,10 +35,12 @@ export const ORIGEM_AUTOMATICA = 'automatica' as const;
 
 const ROMANOS = ['', 'I', 'II', 'III', 'IV', 'V'];
 
-/** Ordem dos eixos da matriz Risco × Dano 2×2 (Dano 1–6 no vertical, Risco 1–6 no horizontal). */
+/** Ordem dos eixos da matriz Risco × Dano 6×6 (Dano 6→1 no vertical, Risco 1→6 no horizontal). */
+export const EIXO_DANO_PONTOS = [6, 5, 4, 3, 2, 1] as const;
+export const EIXO_RISCO_PONTOS = [1, 2, 3, 4, 5, 6] as const;
 export const EIXO_DANO_FAIXAS = ['4–6', '1–3'] as const;
 export const EIXO_RISCO_FAIXAS = ['1–3', '4–6'] as const;
-/** Níveis originais agrupados de 4 em 4 nos 4 quadrantes (1–3 = Baixo/Médio, 4–6 = Alto/Altíssimo). */
+/** Níveis originais mapeados na escala exata 1..6. */
 export const EIXO_RISCO = ['Altíssimo', 'Alto', 'Médio', 'Baixo'] as const;
 export const EIXO_DANO = ['Baixo', 'Médio', 'Alto', 'Altíssimo'] as const;
 
@@ -395,16 +397,118 @@ export function indiceNinebox(r: ResultadoNinebox | null | undefined): number | 
 
 export type NivelRisco = 'Altíssimo' | 'Alto' | 'Médio' | 'Baixo';
 export type NivelDano = 'Baixo' | 'Médio' | 'Alto' | 'Altíssimo';
+export type PontuacaoRiscoDano = 1 | 2 | 3 | 4 | 5 | 6;
+
+export const PONTO_NIVEL_RISCO_DANO: Record<NivelRisco, PontuacaoRiscoDano> = {
+  Baixo: 1,
+  'Médio': 3,
+  Alto: 4,
+  'Altíssimo': 6
+};
+
+export interface CoordenadaRiscoDano {
+  risco: PontuacaoRiscoDano;
+  dano: PontuacaoRiscoDano;
+}
+
+/** Converte índice 0..35 da grade 6×6 (Dano 6→1, Risco 1→6) em coordenadas exatas. */
+export function coordenadaRiscoDano(indice: number): CoordenadaRiscoDano | null {
+  if (!Number.isInteger(indice) || indice < 0 || indice >= 36) return null;
+  const row = Math.floor(indice / 6);
+  const col = indice % 6;
+  return {
+    risco: (col + 1) as PontuacaoRiscoDano,
+    dano: (6 - row) as PontuacaoRiscoDano
+  };
+}
+
+/** Converte coordenadas (Risco 1..6, Dano 1..6) em índice 0..35 da grade 6×6. */
+export function indiceDaCoordenadaRiscoDano(risco: number, dano: number): number | null {
+  if (!Number.isInteger(risco) || risco < 1 || risco > 6 || !Number.isInteger(dano) || dano < 1 || dano > 6) {
+    return null;
+  }
+  return (6 - dano) * 6 + (risco - 1);
+}
+
+/** Rótulo padronizado da coordenada exata (ex.: "Risco 1 • Dano 6"). */
+export function rotuloCoordenadaRiscoDano(risco: number, dano: number): string {
+  return `Risco ${risco} • Dano ${dano}`;
+}
+
+export type NivelCriticidade = 'baixa' | 'moderada' | 'alta' | 'critica';
+
+export interface InfoCriticidade {
+  nivel: NivelCriticidade;
+  rotulo: string;
+  cor: string;
+  borda: string;
+  fundoSuave: string;
+  corTexto: string;
+}
+
+/**
+ * Criticidade visual bidimensional considerando Risco E Dano (1..6) em 4 níveis
+ * claros (Baixa, Moderada, Alta, Crítica): uma combinação com risco baixo e
+ * dano extremo (ex.: Risco 1 / Dano 6) nunca aparece equivalente a risco baixo
+ * e dano baixo (Risco 1 / Dano 1).
+ */
+export function criticidadeRiscoDano(risco: number, dano: number): InfoCriticidade {
+  const r = Math.min(6, Math.max(1, Math.round(risco)));
+  const d = Math.min(6, Math.max(1, Math.round(dano)));
+  const pico = Math.max(r, d);
+  const pontuacao = (r + d) * 0.6 + pico * 1.1;
+
+  if (pontuacao >= 11.0 || (r >= 4 && d >= 4 && r + d >= 9)) {
+    return {
+      nivel: 'critica',
+      rotulo: 'Crítica',
+      cor: '#DC2626',
+      borda: '#B91C1C',
+      fundoSuave: 'rgba(238, 52, 43, 0.14)',
+      corTexto: '#FFFFFF'
+    };
+  }
+  if (pontuacao >= 8.2 || pico === 6 || (r >= 4 && d >= 4)) {
+    return {
+      nivel: 'alta',
+      rotulo: 'Alta',
+      cor: '#EA580C',
+      borda: '#C2410C',
+      fundoSuave: 'rgba(249, 140, 31, 0.15)',
+      corTexto: '#FFFFFF'
+    };
+  }
+  if (pontuacao >= 5.8 || pico >= 4) {
+    return {
+      nivel: 'moderada',
+      rotulo: 'Moderada',
+      cor: '#D97706',
+      borda: '#B45309',
+      fundoSuave: 'rgba(249, 194, 31, 0.16)',
+      corTexto: '#FFFFFF'
+    };
+  }
+  return {
+    nivel: 'baixa',
+    rotulo: 'Baixa',
+    cor: '#16A34A',
+    borda: '#15803D',
+    fundoSuave: 'rgba(140, 208, 47, 0.16)',
+    corTexto: '#FFFFFF'
+  };
+}
 
 export interface ResultadoRiscoDano {
   aplicavel: boolean;
   risco: NivelRisco | null;
   dano: NivelDano | null;
-  /** Célula aprovada ou "Aguardando classificação". */
+  riscoScore: PontuacaoRiscoDano | null;
+  danoScore: PontuacaoRiscoDano | null;
+  /** Coordenada exata ("Risco X • Dano Y") ou "Aguardando classificação". */
   celula: string;
   /** Referência usada (ex.: "Delegação II · Nível III"). */
   referencia: string | null;
-  /** Índice 0..3 na grade 2×2 agrupada (Dano 4–6/1–3 × Risco 1–3/4–6). */
+  /** Índice 0..35 na grade 6×6 (linhas Dano 6→1, colunas Risco 1→6). */
   indice: number | null;
   origem: typeof ORIGEM_AUTOMATICA;
 }
@@ -449,6 +553,8 @@ function semRegraRisco(): ResultadoRiscoDano {
     aplicavel: false,
     risco: null,
     dano: null,
+    riscoScore: null,
+    danoScore: null,
     celula: ROTULO_AGUARDANDO,
     referencia: null,
     indice: null,
@@ -457,8 +563,9 @@ function semRegraRisco(): ResultadoRiscoDano {
 }
 
 /**
- * RISCO × DANO: célula a partir do Status e do Nível vigentes do último
- * período válido. Sem regra aprovada => "Aguardando classificação".
+ * RISCO × DANO: coordenada exata (Risco 1..6 × Dano 1..6) a partir do Status e
+ * do Nível vigentes do último período válido. Sem regra aprovada =>
+ * "Aguardando classificação".
  */
 export function classificarRiscoDano(status: unknown, nivel: unknown): ResultadoRiscoDano {
   const s = normalizarStatus(status);
@@ -468,27 +575,25 @@ export function classificarRiscoDano(status: unknown, nivel: unknown): Resultado
     (r) => r.status === s && (r.niveis === null || (n != null && r.niveis.includes(n)))
   );
   if (!regra) return semRegraRisco();
-  // Agrupamento 4 em 4 das 16 combinações nos 4 quadrantes (Dano 1–6 no eixo Y, Risco 1–6 no eixo X):
-  // Risco Baixo/Médio → 1–3 (esquerda); Alto/Altíssimo → 4–6 (direita).
-  // Dano Alto/Altíssimo → 4–6 (topo); Baixo/Médio → 1–3 (base).
-  const colRisco = regra.risco === 'Baixo' || regra.risco === 'Médio' ? 0 : 1;
-  const rowDano = regra.dano === 'Alto' || regra.dano === 'Altíssimo' ? 0 : 1;
-  const faixaRisco = EIXO_RISCO_FAIXAS[colRisco];
-  const faixaDano = EIXO_DANO_FAIXAS[rowDano];
+  const riscoScore = PONTO_NIVEL_RISCO_DANO[regra.risco];
+  const danoScore = PONTO_NIVEL_RISCO_DANO[regra.dano];
+  const indice = indiceDaCoordenadaRiscoDano(riscoScore, danoScore);
   return {
     aplicavel: true,
     risco: regra.risco,
     dano: regra.dano,
-    celula: `Risco ${faixaRisco} • Dano ${faixaDano}`,
+    riscoScore,
+    danoScore,
+    celula: rotuloCoordenadaRiscoDano(riscoScore, danoScore),
     referencia: n != null
       ? `${regra.statusLabel} · Nível ${ROMANOS[n as number]}`
       : regra.statusLabel,
-    indice: rowDano * 2 + colRisco,
+    indice,
     origem: ORIGEM_AUTOMATICA
   };
 }
 
-/** Índice do quadrante (0..3) na grade 2×2 Risco × Dano; null = aguardando. */
+/** Índice da coordenada (0..35) na grade 6×6 Risco × Dano; null = aguardando. */
 export function indiceRiscoDano(r: ResultadoRiscoDano | null | undefined): number | null {
   return r && r.aplicavel && r.indice != null ? r.indice : null;
 }
@@ -507,7 +612,7 @@ export interface DetalheClassificacaoDiretor {
 export interface MatrizesClassificadas<T> {
   /** 9 células da Ninebox (na ordem aprovada da grade). */
   ninebox: T[][];
-  /** 4 quadrantes agrupados da Risco × Dano (2×2: Dano 4–6/1–3 × Risco 1–3/4–6). */
+  /** 36 coordenadas da Risco × Dano (6×6: Dano 6→1 × Risco 1→6). */
   risk: T[][];
   aguardandoNinebox: T[];
   aguardandoRisco: T[];
@@ -537,7 +642,7 @@ export function montarMatrizesClassificadas<T extends { id: string; name: string
   avaliacoes: readonly { id: string }[] | null | undefined
 ): MatrizesClassificadas<T> {
   const ninebox: T[][] = Array.from({ length: 9 }, () => []);
-  const risk: T[][] = Array.from({ length: 4 }, () => []);
+  const risk: T[][] = Array.from({ length: 36 }, () => []);
   const aguardandoNinebox: T[] = [];
   const aguardandoRisco: T[] = [];
   const detalhes = new Map<string, DetalheClassificacaoDiretor>();

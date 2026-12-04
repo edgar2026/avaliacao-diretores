@@ -32,6 +32,7 @@ import {
 } from '../../src/services/matrizMovimentacoesService.ts';
 import {
   montarMatrizesClassificadas,
+  coordenadaRiscoDano,
   indiceNinebox,
   indiceRiscoDano,
   normalizarChave
@@ -49,13 +50,11 @@ const ROTULOS_NINEBOX = [
   'QUESTIONÁVEL', 'MANTENEDOR', 'FORTE DESEMPENHO',
   'INSUFICIENTE', 'EFICAZ', 'COMPROMETIDO'
 ];
-const RISCO_X = ['1–3', '4–6'];
-const DANO_Y = ['4–6', '1–3'];
-
 // Rótulo de célula no MESMO formato aprovado usado pelo componente.
 function rotuloCelula(matriz, index) {
   if (matriz === 'ninebox') return ROTULOS_NINEBOX[index] || '';
-  return `Risco ${RISCO_X[index % 2]} • Dano ${DANO_Y[Math.floor(index / 2)]}`;
+  const coord = coordenadaRiscoDano(index);
+  return coord ? `Risco ${coord.risco} • Dano ${coord.dano}` : '';
 }
 
 function periodo({ id, rotulo, ordem, estagio, nivel, origem = 'planilha', ajustado = false }) {
@@ -336,14 +335,14 @@ test('12) matrizes INDEPENDENTES: Ninebox e Risco × Dano não se contaminam', (
   const registros = [anaComSetembro()];
   const automatica = exibir(registros, []);
   const soNinebox = exibir(registros, [mov({ matriz: 'ninebox', posicao_manual: 5 })]);
-  const soRisco = exibir(registros, [mov({ matriz: 'risk', posicao_manual: 2, posicao_automatica: 3, posicao_anterior: 3 })]);
+  const soRisco = exibir(registros, [mov({ matriz: 'risk', posicao_manual: 20, posicao_automatica: 35, posicao_anterior: 35 })]);
 
   // Movimentação só na Ninebox: Risco × Dano permanece idêntica à automática.
   assert.equal(celulaDe(soNinebox.dados.ninebox, 'ANA SILVA'), 5);
   assert.equal(celulaDe(soNinebox.dados.risk, 'ANA SILVA'), celulaDe(automatica.dados.risk, 'ANA SILVA'));
 
   // Movimentação só no Risco × Dano: Ninebox permanece idêntica à automática.
-  assert.equal(celulaDe(soRisco.dados.risk, 'ANA SILVA'), 2);
+  assert.equal(celulaDe(soRisco.dados.risk, 'ANA SILVA'), 20);
   assert.equal(celulaDe(soRisco.dados.ninebox, 'ANA SILVA'), celulaDe(automatica.dados.ninebox, 'ANA SILVA'));
 
   // Origens independentes por matriz (mesmo diretor).
@@ -355,10 +354,10 @@ test('12) matrizes INDEPENDENTES: Ninebox e Risco × Dano não se contaminam', (
   // Uma única vigência por matriz (duas matrizes => duas decisões possíveis).
   const duas = exibir(registros, [
     mov({ id: 'm-n', matriz: 'ninebox', posicao_manual: 5 }),
-    mov({ id: 'm-r', matriz: 'risk', posicao_manual: 2, posicao_automatica: 3, posicao_anterior: 3 })
+    mov({ id: 'm-r', matriz: 'risk', posicao_manual: 20, posicao_automatica: 35, posicao_anterior: 35 })
   ]);
   assert.equal(celulaDe(duas.dados.ninebox, 'ANA SILVA'), 5);
-  assert.equal(celulaDe(duas.dados.risk, 'ANA SILVA'), 2);
+  assert.equal(celulaDe(duas.dados.risk, 'ANA SILVA'), 20);
   assert.equal(origemDe(duas.ninebox, 'ANA SILVA').origem, 'manual');
   assert.equal(origemDe(duas.risk, 'ANA SILVA').origem, 'manual');
 });

@@ -2,7 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import './MatrizesDiretores.css';
 import DiretorInfoCard from './DiretorInfoCard.tsx';
-import { normalizarChave } from '../../../services/classificacaoMatrizService.ts';
+import {
+  EIXO_DANO_PONTOS,
+  EIXO_RISCO_PONTOS,
+  coordenadaRiscoDano,
+  criticidadeRiscoDano,
+  normalizarChave,
+  rotuloCoordenadaRiscoDano,
+} from '../../../services/classificacaoMatrizService.ts';
 import type { InfoCardDiretor } from './infoDiretores.ts';
 
 export type MatrixType = 'ninebox' | 'risk';
@@ -75,22 +82,49 @@ const NINE_META: NineMeta[] = [
   { label: 'COMPROMETIDO', color: 'yellow', potential: 'Baixo', performance: 'Acima do esperado' },
 ];
 
-const RISK_COLORS: ColorClass[] = [
-  'yellow', 'red',
-  'green-light', 'yellow',
-];
+function riskColorClass(index: number): ColorClass {
+  const coord = coordenadaRiscoDano(index);
+  if (!coord) return 'yellow';
+  const crit = criticidadeRiscoDano(coord.risco, coord.dano);
+  if (crit.nivel === 'baixa') return 'green';
+  if (crit.nivel === 'moderada') return 'yellow';
+  if (crit.nivel === 'alta') return 'orange';
+  return 'red';
+}
 
-// Escalas 1 a 6 agrupadas em 4 quadrantes (2×2):
-// Vertical (Y) = Dano (topo 4–6, base 1–3); Horizontal (X) = Risco (esquerda 1–3, direita 4–6).
-const RISK_Y_BANDS = ['4–6', '1–3'] as const;
-const RISK_X_BANDS = ['1–3', '4–6'] as const;
+function tomStatusCard(v: unknown): string {
+  const t = normalizarChave(v);
+  if (/^supervisao (i|ii)$/.test(t)) return 'st-supervisao';
+  if (/^gestao (i|ii)$/.test(t)) return 'st-gestao';
+  if (/^delegacao (i|ii)$/.test(t)) return 'st-delegacao';
+  return 'st-neutro';
+}
+
+function bubbleDiameter(count: number): number {
+  if (count <= 1) return 38;
+  return Math.min(72, Math.round(38 + Math.sqrt(count - 1) * 14));
+}
+
+function miniBubbleDiameter(count: number): number {
+  if (count <= 1) return 22;
+  return Math.min(34, Math.round(22 + Math.sqrt(count - 1) * 5));
+}
+
+const RISK_LEGEND_ITEMS = [
+  { rotulo: 'Baixa', cor: '#16A34A' },
+  { rotulo: 'Moderada', cor: '#D97706' },
+  { rotulo: 'Alta', cor: '#EA580C' },
+  { rotulo: 'Crítica', cor: '#DC2626' },
+] as const;
+
+const COORD_AXIS_POSITIONS = [0, 1, 2, 3, 4, 5].map((i) => `${((i + 0.5) / 6) * 100}%`);
 
 // Matrizes vazias: a distribuição vem EXCLUSIVAMENTE do motor de classificação
 // automática (initialData). Nenhum dado fictício é criado aqui.
 function buildEmptyMatrixData(): MatrixData {
   return {
     ninebox: Array.from({ length: 9 }, () => []),
-    risk: Array.from({ length: 4 }, () => []),
+    risk: Array.from({ length: 36 }, () => []),
   };
 }
 
@@ -127,20 +161,22 @@ function titleFor(type: MatrixType, index: number): string {
     const item = NINE_META[index];
     return `${item.label} • Potencial ${item.potential} • Desempenho ${item.performance}`;
   }
-  return `Risco ${RISK_X_BANDS[index % 2]} • Dano ${RISK_Y_BANDS[Math.floor(index / 2)]}`;
+  const coord = coordenadaRiscoDano(index);
+  return coord ? rotuloCoordenadaRiscoDano(coord.risco, coord.dano) : 'Risco × Dano';
 }
 
 /**
- * Rótulo CURTO da célula (ex.: "QUESTIONÁVEL", "Risco 1–3 • Dano 4–6") —
+ * Rótulo CURTO da célula (ex.: "QUESTIONÁVEL", "Risco 1 • Dano 6") —
  * usado na identificação da origem (automática/manual) fora do componente.
  */
 export function rotuloCelula(type: MatrixType, index: number): string {
   if (type === 'ninebox') return NINE_META[index]?.label || '';
-  return `Risco ${RISK_X_BANDS[index % 2]} • Dano ${RISK_Y_BANDS[Math.floor(index / 2)]}`;
+  const coord = coordenadaRiscoDano(index);
+  return coord ? rotuloCoordenadaRiscoDano(coord.risco, coord.dano) : '';
 }
 
 function colorFor(type: MatrixType, index: number): ColorClass {
-  return type === 'ninebox' ? NINE_META[index].color : RISK_COLORS[index];
+  return type === 'ninebox' ? NINE_META[index].color : riskColorClass(index);
 }
 
 export default function MatrizesDiretores({
@@ -555,62 +591,125 @@ export default function MatrizesDiretores({
         {renderAguardando(aguardandoNinebox, 'ninebox')}
       </article>
 
-      {/* 2. Matriz Risco x Dano (abaixo do Ninebox) */}
+      {/* 2. Matriz Risco x Dano (gráfico de bolhas 6×6 por pontuação exata) */}
       <article className="md-card">
-        <div className="md-title">
-          Matriz Risco x Dano{' '}
-          <span className="md-info" title="Classificação de risco e dano à instituição">
-            i
-          </span>
+        <div className="md-risk-header">
+          <div className="md-title md-title-inline">
+            Matriz Risco x Dano{' '}
+            <span className="md-info" title="Visualização por bolhas nas coordenadas exatas de Risco (1 a 6) e Dano (1 a 6)">
+              i
+            </span>
+          </div>
+          <div className="md-risk-legend" aria-label="Legenda de criticidade">
+            {RISK_LEGEND_ITEMS.map((item) => (
+              <span className="md-risk-legend-item" key={item.rotulo}>
+                <i className="md-risk-legend-dot" style={{ background: item.cor }} />
+                {item.rotulo}
+              </span>
+            ))}
+            <span className="md-risk-legend-note">Bolha = qtd. de diretores</span>
+          </div>
         </div>
 
         <div className="md-risk-wrap">
           <section className="md-risk-area">
             <aside className="md-risk-y">
               <div className="md-axis-main">DANO</div>
-              <div className="md-risk-levels">
-                <div className="md-risk-level-y md-risk-scale-y" aria-label="Dano 4 a 6">
-                  <span>6</span>
-                  <span>5</span>
-                  <span>4</span>
-                </div>
-                <div className="md-risk-level-y md-risk-scale-y" aria-label="Dano 1 a 3">
-                  <span>3</span>
-                  <span>2</span>
-                  <span>1</span>
-                </div>
+              <div className="md-risk-levels md-risk-levels-6" aria-label="Escala de Dano de 6 a 1">
+                {EIXO_DANO_PONTOS.map((dano) => (
+                  <div className="md-risk-tick-y" key={`dano-y-${dano}`}>
+                    <span>{dano}</span>
+                  </div>
+                ))}
               </div>
             </aside>
-            <div className="md-risk-grid">
-              {RISK_COLORS.map((color, index) => {
-                const cellPeople = data.risk[index] || [];
-                const isHigh = hasSelectedDirector(cellPeople);
-                return (
-                  <div
-                    className={`md-cell md-clickable md-${color} ${isHigh ? 'md-highlighted' : ''}`}
-                    key={`${color}-${index}`}
-                    title={titleFor('risk', index)}
-                    onClick={() => openMove('risk', index)}
-                  >
-                    {renderPeople(cellPeople)}
-                  </div>
-                );
-              })}
+            <div className="md-risk-bubble-board" role="grid" aria-label="Matriz de bolhas Risco por Dano 6 por 6">
+              {/* Camada 1: 4 quadrantes maiores ao fundo */}
+              <div className="md-risk-quad-bg" aria-hidden="true">
+                <div className="md-risk-quad-bg-cell q-yellow" />
+                <div className="md-risk-quad-bg-cell q-red" />
+                <div className="md-risk-quad-bg-cell q-green" />
+                <div className="md-risk-quad-bg-cell q-yellow" />
+              </div>
+
+              {/* Camada 2: linhas bem finas para cada ponto de Risco (1..6) e Dano (1..6) */}
+              <div className="md-risk-hairlines" aria-hidden="true">
+                {COORD_AXIS_POSITIONS.map((pos, idx) => (
+                  <span
+                    className="md-hairline-v"
+                    style={{ left: pos }}
+                    key={`hv-${idx}`}
+                  />
+                ))}
+                {COORD_AXIS_POSITIONS.map((pos, idx) => (
+                  <span
+                    className="md-hairline-h"
+                    style={{ top: pos }}
+                    key={`hh-${idx}`}
+                  />
+                ))}
+              </div>
+
+              {/* Camada 3: bolhas nas interseções exatas */}
+              <div className="md-risk-bubble-grid">
+                {Array.from({ length: 36 }, (_, index) => {
+                  const coord = coordenadaRiscoDano(index)!;
+                  const crit = criticidadeRiscoDano(coord.risco, coord.dano);
+                  const cellPeople = data.risk[index] || [];
+                  const count = cellPeople.length;
+                  const isHigh = hasSelectedDirector(cellPeople);
+                  const size = bubbleDiameter(count);
+                  const previewNomes = cellPeople
+                    .slice(0, 6)
+                    .map((p) => `${p.name} (${p.unit})`)
+                    .join('\n');
+                  const extraNomes = count > 6 ? `\n+ ${count - 6} outro(s)` : '';
+                  const bubbleTitle =
+                    `${rotuloCoordenadaRiscoDano(coord.risco, coord.dano)} • Criticidade ${crit.rotulo}\n` +
+                    `${count} ${count === 1 ? 'diretor' : 'diretores'}\n` +
+                    `${previewNomes}${extraNomes}\nClique para consultar detalhes e avaliações`;
+                  return (
+                    <div
+                      className={`md-risk-coord-cell ${count ? 'has-bubble' : 'empty'} ${isHigh ? 'md-highlighted-cell' : ''}`}
+                      key={`risk-cell-${coord.risco}-${coord.dano}`}
+                      data-risco={coord.risco}
+                      data-dano={coord.dano}
+                      title={count ? undefined : `${rotuloCoordenadaRiscoDano(coord.risco, coord.dano)} • 0 diretores`}
+                    >
+                      {count > 0 && (
+                        <button
+                          type="button"
+                          className={`md-risk-bubble ${isHigh ? 'md-highlighted' : ''}`}
+                          style={{
+                            width: `${size}px`,
+                            height: `${size}px`,
+                            background: crit.cor,
+                            borderColor: isHigh ? '#194F66' : 'rgba(255,255,255,0.95)',
+                            color: crit.corTexto,
+                          }}
+                          title={bubbleTitle}
+                          aria-label={`${rotuloCoordenadaRiscoDano(coord.risco, coord.dano)}, criticidade ${crit.rotulo}, ${count} ${count === 1 ? 'diretor' : 'diretores'}`}
+                          onClick={() => openMove('risk', index)}
+                        >
+                          <span className="md-bubble-count" style={{ fontSize: count >= 10 ? '15px' : size >= 54 ? '17px' : '14px' }}>
+                            {count}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </section>
 
           <footer className="md-risk-x">
-            <div className="md-risk-x-levels">
-              <div className="md-x-level md-risk-scale-x" aria-label="Risco 1 a 3">
-                <span>1</span>
-                <span>2</span>
-                <span>3</span>
-              </div>
-              <div className="md-x-level md-risk-scale-x" aria-label="Risco 4 a 6">
-                <span>4</span>
-                <span>5</span>
-                <span>6</span>
-              </div>
+            <div className="md-risk-x-levels md-risk-x-levels-6" aria-label="Escala de Risco de 1 a 6">
+              {EIXO_RISCO_PONTOS.map((risco) => (
+                <div className="md-risk-tick-x" key={`risco-x-${risco}`}>
+                  <span>{risco}</span>
+                </div>
+              ))}
             </div>
             <div className="md-x-main">RISCO</div>
           </footer>
@@ -631,89 +730,136 @@ export default function MatrizesDiretores({
           <div className="md-dialog" role="dialog" aria-modal="true" aria-label="Movimentação de diretores">
             <header className="md-dialog-head">
               <h2>
-                {modal.type === 'ninebox' ? 'Ninebox - Potencial x Desempenho' : 'Matriz Risco x Dano'} —
-                movimentação de diretores
+                {modal.type === 'ninebox'
+                  ? 'Ninebox - Potencial x Desempenho — movimentação de diretores'
+                  : 'Matriz Risco x Dano — consulta de bolha e movimentação'}
               </h2>
               <button className="md-close" type="button" onClick={() => setModal(null)} aria-label="Fechar">
                 ×
               </button>
             </header>
             <div className="md-hint">
-              Arraste um diretor da lista e solte no quadrado colorido de destino.
+              {modal.type === 'ninebox'
+                ? 'Arraste um diretor da lista e solte no quadrado colorido de destino.'
+                : 'Consulte os diretores e avaliações desta pontuação exata ou clique/arraste para qualquer coordenada (1 a 6) na matriz em miniatura.'}
             </div>
 
             <div className="md-move-layout">
               {/* Painel da Esquerda: Lista de Diretores */}
-              <section
-                className={`md-source-panel md-${colorFor(modal.type, modal.sourceIndex)}`}
-              >
-                <div className="md-panel-head">
-                  <span>{titleFor(modal.type, modal.sourceIndex)}</span>
-                  <span className="md-badge">{currentSource.length}</span>
-                </div>
-                <div className="md-director-list">
-                  {currentSource.length ? (
-                    currentSource.map((director) => {
-                      const isSel =
-                        selectedDirector &&
-                        director.name.toLowerCase() === selectedDirector.toLowerCase();
-                      const chaveDir = normalizarChave(director.name);
-                      const infoDesta =
-                        infoAberta?.chave === chaveDir && infoAberta.origem === 'mov';
-                      return (
-                        <div
-                          className={`md-director ${draggedId === director.id ? 'dragging' : ''} ${
-                            isSel ? 'md-highlighted' : ''
-                          }`}
-                          draggable
-                          key={director.id}
-                          title={
-                            infoDesta
-                              ? undefined
-                              : [`${director.name} • ${director.unit}`, director.origemDetalhe]
-                                  .filter(Boolean)
-                                  .join('\n')
-                          }
-                          data-origem={director.origem || 'automatica'}
-                          tabIndex={0}
-                          aria-describedby={infoDesta ? 'md-info-card' : undefined}
-                          onPointerEnter={(event) => aoEntrarInfo(event, 'mov', director)}
-                          onPointerLeave={aoSairInfo}
-                          onPointerDown={aoBaixarInfo}
-                          onFocus={(event) => aoFocarInfo(event, 'mov', director)}
-                          onBlur={aoDesfocarInfo}
-                          onClick={(event) => aoClicarInfo(event, 'mov', director)}
-                          onDragStart={(event) => {
-                            // Arraste inicia: o informativo some na hora (não
-                            // acompanha o ponteiro durante o movimento).
-                            fecharInfo();
-                            setDraggedId(director.id);
-                            event.dataTransfer.effectAllowed = 'move';
-                            event.dataTransfer.setData('text/plain', director.id);
-                          }}
-                          onDragEnd={() => {
-                            setDraggedId(null);
-                            setDragOverIndex(null);
-                          }}
-                        >
-                          <span className="md-mini">{initials(director.name)}</span>
-                          <span>
-                            <b>{director.name}</b>
-                            <small>{director.unit}</small>
+              {(() => {
+                const riskCoord = modal.type === 'risk' ? coordenadaRiscoDano(modal.sourceIndex) : null;
+                const riskCrit = riskCoord ? criticidadeRiscoDano(riskCoord.risco, riskCoord.dano) : null;
+                return (
+                  <section
+                    className={`md-source-panel md-${colorFor(modal.type, modal.sourceIndex)}`}
+                    style={riskCrit ? { borderTopColor: riskCrit.cor } : undefined}
+                  >
+                    <div className="md-panel-head">
+                      <span className="md-panel-title-wrap">
+                        <span>{titleFor(modal.type, modal.sourceIndex)}</span>
+                        {riskCrit && (
+                          <span
+                            className="md-crit-pill"
+                            style={{ background: riskCrit.cor, color: riskCrit.corTexto }}
+                          >
+                            {riskCrit.rotulo}
                           </span>
-                        </div>
-                      );
-                    })
-                  ) : (
-                    <div className="md-director-empty">Nenhum diretor nesta posição.</div>
-                  )}
-                </div>
-              </section>
+                        )}
+                      </span>
+                      <span className="md-badge">
+                        {modal.type === 'risk'
+                          ? `${currentSource.length} ${currentSource.length === 1 ? 'profissional' : 'profissionais'}`
+                          : currentSource.length}
+                      </span>
+                    </div>
+                    <div className={`md-director-list ${modal.type === 'risk' ? 'risk-detail' : ''}`}>
+                      {currentSource.length ? (
+                        currentSource.map((director) => {
+                          const isSel =
+                            selectedDirector &&
+                            director.name.toLowerCase() === selectedDirector.toLowerCase();
+                          const chaveDir = normalizarChave(director.name);
+                          const infoDesta =
+                            infoAberta?.chave === chaveDir && infoAberta.origem === 'mov';
+                          const cardInfo = infoCards?.get(chaveDir);
+                          return (
+                            <div
+                              className={`md-director ${modal.type === 'risk' ? 'md-director-rich' : ''} ${
+                                draggedId === director.id ? 'dragging' : ''
+                              } ${isSel ? 'md-highlighted' : ''}`}
+                              draggable
+                              key={director.id}
+                              title={
+                                infoDesta
+                                  ? undefined
+                                  : [`${director.name} • ${director.unit}`, director.origemDetalhe]
+                                      .filter(Boolean)
+                                      .join('\n')
+                              }
+                              data-origem={director.origem || 'automatica'}
+                              tabIndex={0}
+                              aria-describedby={infoDesta ? 'md-info-card' : undefined}
+                              onPointerEnter={(event) => aoEntrarInfo(event, 'mov', director)}
+                              onPointerLeave={aoSairInfo}
+                              onPointerDown={aoBaixarInfo}
+                              onFocus={(event) => aoFocarInfo(event, 'mov', director)}
+                              onBlur={aoDesfocarInfo}
+                              onClick={(event) => aoClicarInfo(event, 'mov', director)}
+                              onDragStart={(event) => {
+                                // Arraste inicia: o informativo some na hora (não
+                                // acompanha o ponteiro durante o movimento).
+                                fecharInfo();
+                                setDraggedId(director.id);
+                                event.dataTransfer.effectAllowed = 'move';
+                                event.dataTransfer.setData('text/plain', director.id);
+                              }}
+                              onDragEnd={() => {
+                                setDraggedId(null);
+                                setDragOverIndex(null);
+                              }}
+                            >
+                              <div className="md-director-top">
+                                <span className="md-mini">{initials(director.name)}</span>
+                                <span className="md-director-ident">
+                                  <b>{director.name}</b>
+                                  <small>{director.unit}</small>
+                                </span>
+                                {director.origem === 'manual' && (
+                                  <span className="md-manual-tag" title="Posição ajustada manualmente">
+                                    Manual
+                                  </span>
+                                )}
+                              </div>
+                              {modal.type === 'risk' && cardInfo && (
+                                <div className="md-director-eval">
+                                  <span className={`md-info-badge md-info-${tomStatusCard(cardInfo.status)}`}>
+                                    {cardInfo.status}
+                                  </span>
+                                  <span className="md-eval-chip">Nível {cardInfo.nivel}</span>
+                                  <span className="md-eval-meta" title={`Regional: ${cardInfo.regional} • ${cardInfo.periodo}`}>
+                                    {cardInfo.regional} · {cardInfo.periodo}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="md-director-empty">Nenhum diretor nesta posição.</div>
+                      )}
+                    </div>
+                  </section>
+                );
+              })()}
 
               {/* Painel da Direita: Matriz em Miniatura + Histórico */}
               <section className="md-dest-panel">
                 <div className="md-panel-head">
-                  <span>Solte o diretor no quadrado correspondente da matriz em miniatura</span>
+                  <span>
+                    {modal.type === 'ninebox'
+                      ? 'Solte o diretor no quadrado correspondente da matriz em miniatura'
+                      : 'Clique numa coordenada (1 a 6) para consultar ou solte o diretor para mover'}
+                  </span>
                 </div>
 
                 <div className="md-targets">
@@ -772,32 +918,47 @@ export default function MatrizesDiretores({
                       </div>
                     </div>
                   ) : (
-                    <div className="md-mini-matrix">
-                      <aside className="md-mini-y">
+                    <div className="md-mini-matrix-6x6">
+                      <aside className="md-mini-y md-mini-y-aligned">
                         <div className="md-mini-y-title">DANO</div>
-                        <div className="md-mini-y-levels" style={{ gridTemplateRows: 'repeat(2, 1fr)' }}>
-                          <div className="md-mini-y-level md-mini-scale-y">
-                            <span>6</span>
-                            <span>5</span>
-                            <span>4</span>
-                          </div>
-                          <div className="md-mini-y-level md-mini-scale-y">
-                            <span>3</span>
-                            <span>2</span>
-                            <span>1</span>
-                          </div>
+                        <div className="md-mini-y-levels md-mini-y-levels-6">
+                          {EIXO_DANO_PONTOS.map((dano) => (
+                            <div className="md-mini-y-tick" key={`mini-dano-${dano}`}>
+                              <span>{dano}</span>
+                            </div>
+                          ))}
                         </div>
                       </aside>
-                      <div className="md-mini-main">
-                        <div className="md-mini-grid risk">
-                          {data.risk.map((group, i) => {
+
+                      <div className="md-mini-board-6x6">
+                        <div className="md-risk-quad-bg" aria-hidden="true">
+                          <div className="md-risk-quad-bg-cell q-yellow" />
+                          <div className="md-risk-quad-bg-cell q-red" />
+                          <div className="md-risk-quad-bg-cell q-green" />
+                          <div className="md-risk-quad-bg-cell q-yellow" />
+                        </div>
+                        <div className="md-risk-hairlines" aria-hidden="true">
+                          {COORD_AXIS_POSITIONS.map((pos, idx) => (
+                            <span className="md-hairline-v" style={{ left: pos }} key={`mhv-${idx}`} />
+                          ))}
+                          {COORD_AXIS_POSITIONS.map((pos, idx) => (
+                            <span className="md-hairline-h" style={{ top: pos }} key={`mhh-${idx}`} />
+                          ))}
+                        </div>
+                        <div className="md-mini-grid risk-6x6">
+                          {Array.from({ length: 36 }, (_, i) => {
+                            const group = data.risk[i] || [];
+                            const coord = coordenadaRiscoDano(i)!;
+                            const crit = criticidadeRiscoDano(coord.risco, coord.dano);
                             const isSelected = i === modal.sourceIndex;
+                            const miniSize = miniBubbleDiameter(group.length);
                             return (
                               <div
-                                className={`md-target md-${RISK_COLORS[i]} ${
-                                  isSelected ? 'selected' : ''
-                                } ${dragOverIndex === i ? 'over' : ''}`}
-                                key={`risk-mini-${i}`}
+                                className={`md-target md-target-coord ${isSelected ? 'selected' : ''} ${
+                                  dragOverIndex === i ? 'over' : ''
+                                }`}
+                                key={`risk-mini-${coord.risco}-${coord.dano}`}
+                                title={`${rotuloCoordenadaRiscoDano(coord.risco, coord.dano)} • ${crit.rotulo} • ${group.length} ${group.length === 1 ? 'profissional' : 'profissionais'}`}
                                 onClick={() => {
                                   if (!draggedId && i !== modal.sourceIndex) {
                                     setSuccess('');
@@ -817,28 +978,32 @@ export default function MatrizesDiretores({
                                   void moveDirector(i);
                                 }}
                               >
-                                <span>
-                                  Risco {RISK_X_BANDS[i % 2]}
-                                  <br />
-                                  Dano {RISK_Y_BANDS[Math.floor(i / 2)]}
-                                </span>
-                                <small>{group.length} diretores</small>
-                                {isSelected && <span className="md-selected-badge">Selecionado</span>}
+                                {group.length > 0 && (
+                                  <span
+                                    className="md-mini-bubble"
+                                    style={{
+                                      width: `${miniSize}px`,
+                                      height: `${miniSize}px`,
+                                      background: crit.cor,
+                                      color: crit.corTexto,
+                                    }}
+                                  >
+                                    {group.length}
+                                  </span>
+                                )}
                               </div>
                             );
                           })}
                         </div>
-                        <div className="md-mini-x-levels risk">
-                          <div className="md-mini-x-level md-mini-scale-x">
-                            <span>1</span>
-                            <span>2</span>
-                            <span>3</span>
-                          </div>
-                          <div className="md-mini-x-level md-mini-scale-x">
-                            <span>4</span>
-                            <span>5</span>
-                            <span>6</span>
-                          </div>
+                      </div>
+
+                      <div className="md-mini-x-footer-6x6">
+                        <div className="md-mini-x-levels risk-6x6">
+                          {EIXO_RISCO_PONTOS.map((risco) => (
+                            <div className="md-mini-x-tick" key={`mini-risco-${risco}`}>
+                              <span>{risco}</span>
+                            </div>
+                          ))}
                         </div>
                         <div className="md-mini-x-title">RISCO</div>
                       </div>

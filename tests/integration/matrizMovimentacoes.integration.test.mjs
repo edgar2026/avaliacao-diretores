@@ -182,9 +182,9 @@ test('validações rejeitam sem gravar nada', async () => {
     'ninebox só tem índices 0..8'
   );
   await assert.rejects(
-    salvarMovimentacaoMatriz(entrada({ matriz: 'risk', posicaoManual: 4 })),
+    salvarMovimentacaoMatriz(entrada({ matriz: 'risk', posicaoManual: 36 })),
     /fora da grade/i,
-    'risk só tem índices 0..3'
+    'risk só tem índices 0..35'
   );
   await assert.rejects(
     salvarMovimentacaoMatriz(entrada({ matriz: 'hist' })),
